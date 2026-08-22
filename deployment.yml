@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: r-log-processor
+
+spec:
+  replicas: 3
+
+  selector:
+    matchLabels:
+      app: r-log-processor
+
+  template:
+    metadata:
+      labels:
+        app: r-log-processor
+
+    spec:
+
+
+      containers:
+      - name: r-log-processor
+        image: r-log-processor:latest
+        imagePullPolicy: Never
+
+        ports:
+        - containerPort: 3838
+
+
+        resources:
+          requests:
+            cpu: "200m"
+            memory: "256Mi"
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+  # === AQUÍ MONTAMOS LA RUTA DENTRO DEL CONTENEDOR ===
+        volumeMounts:
+        - name: buffer-logs-compartido
+          mountPath: /app/shared
+      volumes:
+       - name: buffer-logs-compartido
+         hostPath:
+           path: /data/shared      # <- Cambia la ruta vieja por esta limpia
+           type: DirectoryOrCreate # <- Cambiar a DirectoryOrCreate ayuda a que K8s gestione los permisos si el nodo tarda en responder
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: r-log-service
+spec:
+  type: NodePort
+  sessionAffinity: ClientIP # <--- Mantiene al usuario en el mismo pod y evita el h1 Not Found
+  selector:
+    app: r-log-processor
+  ports:
+    - port: 3838
+      targetPort: 3838
+      nodePort: 30383
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: r-log-processor-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: r-log-processor
+  minReplicas: 3
+  maxReplicas: 5
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 60
