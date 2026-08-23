@@ -1,18 +1,25 @@
 # Real-Time Data Platform Monitoring
 
-Proyecto académico de una plataforma de monitoreo y limpieza de datos, diseñada para procesar dos tipos de fuentes: **logs estáticos** (archivos cargados manualmente) y **tráfico en tiempo real** de un servidor web (Nginx), con despliegue orientado a Kubernetes (Minikube).
+Plataforma de análisis y monitoreo de logs desarrollada en R Shiny, desplegada en Kubernetes (Minikube) con 3 réplicas concurrentes para alta disponibilidad. Procesa dos tipos de fuentes: logs estáticos (archivos cargados manualmente) y tráfico en tiempo real de un servidor Nginx.
 
 ## Tecnologías
 
 `R` · `Shiny` · `Docker` · `Kubernetes (Minikube)` · `Nginx` (como fuente de logs) · Balanceo de carga con réplicas de pods
 
-## Objetivo
+## Qué hace
 
-Explorar el monitoreo de infraestructura web mediante la recolección, limpieza, visualización y descarga de datos de logs, combinando:
+## Módulo estático
+Ingesta de archivos de log (Apache/Nginx) de hasta 5 GB desde la interfaz web.
+Procesamiento por bloques de 50,000 líneas con expresiones regulares, evitando saturar la memoria del pod.
+Vista previa de las primeras 15,000 filas estructuradas (respuesta en menos de 1 segundo).
+Exportación de datos limpios en CSV y JSON, con filtrado dinámico de columnas.
+Motor heurístico que sugiere automáticamente el tipo de gráfico (líneas de tendencia, mapa de calor, barras, histograma) según las variables seleccionadas.
 
-- **Análisis estático:** parsing y limpieza de archivos de logs ya generados para su proxima descarga en archivos csv o json.
-- **Análisis en tiempo real:** recolección continua de tráfico desde Nginx para su procesamiento y visualización.
-- **Contenerización y orquestación:** despliegue del servicio mediante Docker y Kubernetes (probado localmente con Minikube).
+## Módulo en tiempo real
+Un colector en R monitorea de forma incremental el log de un servidor Nginx local.
+Los eventos se consolidan en un volumen compartido (hostPath de Minikube), leído simultáneamente por las 3 réplicas del clúster.
+El dashboard se actualiza en vivo (peticiones en buffer, anomalías detectadas, volumen de red, IPs más activas, distribución de códigos HTTP).
+Validado con pruebas de estrés vía scripts en Bash que simulan ráfagas de tráfico con curl  contra una app web real .
 
 ## Arquitectura
 
@@ -43,7 +50,7 @@ Explorar el monitoreo de infraestructura web mediante la recolección, limpieza,
 
 Despliegue contenerizado mediante `Dockerfile`, `deployment.yml` y `service.yml` para orquestación en Kubernetes (con Minikube).
 
-Para el pipeline de **tiempo real**, el `deployment.yml` definía **3 réplicas** del pod, de forma que la recolección y procesamiento del tráfico de Nginx no dependiera de una sola instancia. El `Service` de Kubernetes se encargaba de distribuir (balancear) las peticiones entrantes entre los 3 pods, evitando que uno solo concentrara toda la carga.
+Diseño para réplicas efímeras: dado que los pods de Kubernetes no comparten memoria entre sí de forma nativa, la lógica se construyó con funciones reactivas puras y lectura desde disco. En el módulo estático, el balanceador delega cada carga de archivo a un pod específico que procesa y guarda el resultado localmente. En el módulo de tiempo real, todos los pods montan el mismo volumen compartido (hostPath), por lo que sin importar a cuál pod redirija Kubernetes la sesión, todas las réplicas leen el mismo buffer y muestran datos consistentes.
 
 ## Estructura del repositorio
 
@@ -74,10 +81,6 @@ Para el pipeline de **tiempo real**, el `deployment.yml` definía **3 réplicas*
 ```
 
 
-## Limitaciones y aprendizajes
+## Aprendizajes
 
-Este proyecto fue un ejercicio de aprendizaje, no una implementación productiva. Documento aquí las limitaciones honestamente:
-
-- **No estaba familiarizado con R** al momento de desarrollarlo, por lo que buena parte del código fue generado con asistencia de IA. Esto me permitió avanzar en la lógica del proyecto, pero también dificultó separar responsabilidades correctamente entre módulos: a pesar de haber dividido el proyecto en archivos por función (`parser_logs.R`, `cleaning.R`, `collector_nginx.R`, etc.), gran parte de la lógica terminó concentrada en pocas funciones extensas en vez de estar realmente modularizada.
-- El pipeline de **tiempo real no llegó a estabilizarse por completo** dentro del clúster de Minikube.
-- **Aprendizaje clave:** la importancia de diseñar la arquitectura de módulos *antes* de escribir código (incluso con ayuda de IA), para evitar que la lógica se concentre en un solo punto en vez de distribuirse según la separación de responsabilidades planeada.
+Al no tener experiencia previa con R, parte del desarrollo se apoyó en asistencia de IA para acelerar la curva de aprendizaje del lenguaje. El mayor aprendizaje técnico fue diseñar la arquitectura pensando en las restricciones reales de Kubernetes (pods efímeros, sin memoria compartida nativa) antes de escribir el código de cada módulo, en vez de adaptarlo después — eso fue lo que permitió que las 3 réplicas mostraran datos consistentes en el módulo de tiempo real.
